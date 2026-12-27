@@ -1,0 +1,40 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Lora:wght@500;600;700&display=swap');
+
+:root {
+  font-family: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: #292d2c;
+  background: #f4f3ef;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --honey: #dca638;
+  --honey-hover: #c99328;
+  --honey-soft: #faf0d8;
+  --petrol: #294a46;
+  --petrol-hover: #1e3a36;
+  --petrol-soft: #e6eeeb;
+  --page: #f4f3ef;
+  --surface: #fff;
+  --ink: #292d2c;
+  --muted: #596560;
+  --line: #dde0db;
+  --line-strong: #aebbb4;
+  --sans: 'DM Sans', system-ui, sans-serif;
+  --serif: 'Lora', Georgia, serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; overflow-x: clip; }
+body { min-width: 320px; min-height: 100vh; margin: 0; overflow-x: clip; }
+button, input, select { font: inherit; }
+button, a, input, select { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--petrol); outline-offset: 3px; }
+::selection { color: var(--ink); background: var(--honey); }
+a { color: var(--petrol); }
+[id] { scroll-margin-top: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: 0s !important; }
+}
