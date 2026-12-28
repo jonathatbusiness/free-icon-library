@@ -5,6 +5,7 @@ import {
   Search, X,
 } from 'lucide-react'
 import { iconCatalog, families } from './iconCatalog.js'
+import { trackEvent } from './analytics.js'
 import './App.css'
 
 const swatches = ['#292d2c', '#ffffff', '#dca638', '#294a46', '#006298', '#008542', '#e11d48', '#f97316', '#facc15', '#14b8a6', '#3b82f6', '#8b5e3c']
@@ -73,6 +74,14 @@ function downloadIcon(icon, format, settings) {
     link.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
     link.download = `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.svg`
     link.click()
+    trackEvent('download_icon', {
+      icon_name: icon.name,
+      icon_family: icon.family,
+      file_format: 'svg',
+      background_shape: settings.shape,
+      icon_color: settings.iconColor.toLowerCase(),
+      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
+    })
     URL.revokeObjectURL(link.href)
     return
   }
@@ -87,6 +96,14 @@ function downloadIcon(icon, format, settings) {
     link.download = `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`
     link.href = canvas.toDataURL('image/png')
     link.click()
+    trackEvent('download_icon', {
+      icon_name: icon.name,
+      icon_family: icon.family,
+      file_format: 'png',
+      background_shape: settings.shape,
+      icon_color: settings.iconColor.toLowerCase(),
+      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
+    })
   }
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
@@ -106,6 +123,8 @@ function App() {
   const searchInputRef = useRef(null)
   const editorCloseRef = useRef(null)
   const activeCardRef = useRef(null)
+  const lastSearchSignatureRef = useRef('')
+  const lastRadiusEventRef = useRef(radius)
   useEffect(() => {
     if (!mobileEditorOpen) return undefined
     const scrollY = window.scrollY
@@ -164,17 +183,72 @@ function App() {
     return matchesFamily && matchesQuery
   }), [selectedFamilies, settledQuery])
 
+  useEffect(() => {
+    if (settledQuery.length < 2 || settledQuery.includes('@')) return
+    const signature = `${settledQuery}|${[...selectedFamilies].sort().join(',')}`
+    if (lastSearchSignatureRef.current === signature) return
+    lastSearchSignatureRef.current = signature
+    trackEvent('search', { search_term: settledQuery, results_count: filteredIcons.length })
+  }, [settledQuery, selectedFamilies, filteredIcons.length])
+
   const pageCount = Math.max(1, Math.ceil(filteredIcons.length / pageSize))
   const visibleIcons = filteredIcons.slice((page - 1) * pageSize, page * pageSize)
 
   useEffect(() => setPage(1), [settledQuery, selectedFamilies, pageSize])
 
   function toggleFamily(key) {
+    const selected = selectedFamilies.includes(key)
+    const family = families.find((item) => item.key === key)
+    trackEvent('filter_icon_set', {
+      icon_family: family?.label,
+      filter_action: selected ? 'deselect' : 'select',
+    })
     setSelectedFamilies((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
   }
 
   function setAllFamilies() {
+    const clearAll = selectedFamilies.length === families.length
+    trackEvent('filter_icon_set', {
+      icon_family: 'All',
+      filter_action: clearAll ? 'clear_all' : 'select_all',
+    })
     setSelectedFamilies((current) => current.length === families.length ? [] : families.map((family) => family.key))
+  }
+
+  function changeShape(nextShape) {
+    if (nextShape === shape) return
+    setShape(nextShape)
+    trackEvent('customize_icon', {
+      icon_name: activeIcon.name,
+      icon_family: activeIcon.family,
+      customization_type: 'background_shape',
+      customization_value: nextShape,
+    })
+  }
+
+  function changeColor(type, nextColor) {
+    const previousColor = type === 'icon_color' ? iconColor : backgroundColor
+    if (type === 'icon_color') setIconColor(nextColor)
+    else setBackgroundColor(nextColor)
+    if (previousColor.toLowerCase() === nextColor.toLowerCase()) return
+    trackEvent('customize_icon', {
+      icon_name: activeIcon.name,
+      icon_family: activeIcon.family,
+      customization_type: type,
+      customization_value: nextColor.toLowerCase(),
+    })
+  }
+
+  function commitRadius(input) {
+    const value = Number(input.value)
+    if (lastRadiusEventRef.current === value) return
+    lastRadiusEventRef.current = value
+    trackEvent('customize_icon', {
+      icon_name: activeIcon.name,
+      icon_family: activeIcon.family,
+      customization_type: 'corner_radius',
+      customization_value: String(value),
+    })
   }
 
   const previewStyle = shape === 'none' ? {} : {
@@ -216,7 +290,7 @@ function App() {
           <div className="panel-heading"><h2>Library</h2></div>
           {visibleIcons.length ? <div className="icon-grid">{visibleIcons.map((icon) => {
             const Icon = icon.component
-            return <button type="button" key={icon.id} ref={activeIcon === icon ? activeCardRef : null} className={`icon-card ${activeIcon === icon ? 'active' : ''}`} onClick={() => { setActiveIcon(icon); if (window.matchMedia('(max-width: 860px)').matches) setMobileEditorOpen(true) }} aria-pressed={activeIcon === icon} aria-haspopup={window.matchMedia('(max-width: 860px)').matches ? 'dialog' : undefined}>
+            return <button type="button" key={icon.id} ref={activeIcon === icon ? activeCardRef : null} className={`icon-card ${activeIcon === icon ? 'active' : ''}`} onClick={() => { if (activeIcon !== icon) { setActiveIcon(icon); trackEvent('select_icon', { icon_name: icon.name, icon_family: icon.family }) }; if (window.matchMedia('(max-width: 860px)').matches) setMobileEditorOpen(true) }} aria-pressed={activeIcon === icon} aria-haspopup={window.matchMedia('(max-width: 860px)').matches ? 'dialog' : undefined}>
               <span className="icon-card-visual"><Icon size={25} strokeWidth={1.8} /></span><span className="icon-card-name">{icon.name}</span><span className="icon-card-family">{icon.family}</span>
             </button>
           })}</div> : <div className="empty-state"><span className="empty-icon"><Search size={22} /></span><strong>No icons found</strong><span>Try another search or adjust the filters.</span><button type="button" onClick={() => { setQuery(''); setSelectedFamilies(families.map((family) => family.key)) }}>Clear filters</button></div>}
@@ -228,10 +302,10 @@ function App() {
           <div className="preview-stage"><div className={`preview-artboard ${shape === 'none' ? 'no-shape' : ''}`} style={previewStyle}><PreviewIcon size={shape === 'none' ? 104 : 92} color={iconColor} strokeWidth={1.65} /></div><span className="preview-caption">Icon preview</span></div>
           <div className="selected-name"><div className="selected-name-icon"><PreviewIcon size={17} /></div><div><strong>{activeIcon.name}</strong><span>{activeIcon.family} · <a href={activeIcon.licenseUrl} target="_blank" rel="noreferrer" title="Review copyright notices and license terms. Trademarks and logos may have additional restrictions.">{activeIcon.license}</a></span></div><span className="selected-check"><Check size={14} /></span></div>
           <div className="editor-controls">
-            <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => setShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => setShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => setShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
-            {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} /></label>}
-            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={setBackgroundColor} /></div></div>}
-            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={setIconColor} /></div></div>
+            <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => changeShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => changeShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => changeShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
+            {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} onPointerUp={(event) => commitRadius(event.currentTarget)} onKeyUp={(event) => commitRadius(event.currentTarget)} onBlur={(event) => commitRadius(event.currentTarget)} /></label>}
+            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color) => changeColor('background_color', color)} /></div></div>}
+            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color) => changeColor('icon_color', color)} /></div></div>
           </div>
           <div className="export-area"><div className="export-title"><span>Export icon</span><span className="export-size">PNG: 512 × 512 px</span></div><div className="export-buttons"><button type="button" className="export-button secondary" onClick={() => downloadIcon(activeIcon, 'svg', { iconColor, backgroundColor, shape, radius })}><span>Download SVG</span><Download size={16} /></button><button type="button" className="export-button primary" onClick={() => downloadIcon(activeIcon, 'png', { iconColor, backgroundColor, shape, radius })}><span>Download PNG</span><Download size={16} /></button></div></div>
         </aside>
