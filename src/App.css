@@ -78,7 +78,7 @@
 .shape-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .shape-options button { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 43px; padding: 6px 3px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--ink); background: #fff; font: 600 0.75rem var(--sans); cursor: pointer; }
 .shape-options button.chosen { border-color: var(--petrol); background: var(--petrol-soft); color: var(--petrol); }
-.shape-none { color: currentColor; font-size: 1.0625rem; line-height: 1; }
+.shape-none { width: 14px; height: 14px; flex: 0 0 auto; border: 1.5px solid currentColor; border-radius: 50%; }
 .shape-square, .shape-circle { width: 14px; height: 14px; flex: 0 0 auto; border: 1.5px solid currentColor; }
 .shape-square { border-radius: 3px; }
 .shape-circle { border-radius: 50%; }
@@ -131,8 +131,7 @@
 .back-top { color: var(--petrol); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
 .back-top:hover { text-decoration: underline; }
 
-/* Keep interface copy comfortably readable at every viewport. */
-*:not(h1):not(h2):not(svg):not(path) { font-size: max(1rem, 1em) !important; }
+/* Preserve each control's intended type size so compact button rows can fit. */
 .intro h1 { font-size: clamp(1.875rem, 3.65vw, 3rem); }
 .about h2 { font-size: 1.4375rem; }
 .panel-heading h2 { font-size: 1.25rem; }
