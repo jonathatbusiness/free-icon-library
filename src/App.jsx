@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { zipSync } from 'fflate'
 import {
-  Check, ChevronDown, ChevronLeft, ChevronRight, Download, Filter, Layers,
-  Search, X,
+  ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Filter, Layers, Search, X,
 } from 'lucide-react'
+import { FaGithub, FaLinkedinIn } from 'react-icons/fa'
 import { iconCatalog, families } from './iconCatalog.js'
 import { trackEvent } from './analytics.js'
 import './App.css'
 
 const swatches = ['#292d2c', '#ffffff', '#dca638', '#294a46', '#006298', '#008542', '#e11d48', '#f97316', '#facc15', '#14b8a6', '#3b82f6', '#8b5e3c']
 
-function ColorPicker({ label, value, onChange }) {
+const RECENT_COLORS_KEY = 'icon-library-recent-colors'
+const PNG_SIZES = [16, 32, 48, 64, 128, 192, 256, 512, 1024]
+const COMMON_PNG_SIZES = [32, 48, 128, 192, 512]
+
+function readRecentColors() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(RECENT_COLORS_KEY) || '[]')
+    return Array.isArray(stored) ? stored.filter((color) => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)).slice(0, 5) : []
+  } catch {
+    return []
+  }
+}
+
+function ColorPicker({ label, value, onChange, recentColors }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
   const [error, setError] = useState(false)
@@ -31,7 +45,7 @@ function ColorPicker({ label, value, onChange }) {
 
   return (
     <div className="color-picker-wrap">
-      <button className="color-trigger" type="button" onClick={() => setOpen(!open)} aria-label={label === 'background' ? 'Background color' : 'Icon color'} aria-expanded={open}>
+      <button className={`color-trigger ${open ? 'is-open' : ''}`} type="button" onClick={() => setOpen(!open)} aria-label={label === 'background' ? 'Background color' : 'Icon color'} aria-expanded={open}>
         <span className="color-sample" style={{ backgroundColor: value }} />
         <span>{value.toUpperCase()}</span>
         <ChevronDown size={14} />
@@ -42,6 +56,10 @@ function ColorPicker({ label, value, onChange }) {
           <div className="popover-title">Choose a color</div>
           <div className="swatches">
             {swatches.map((color) => <button key={color} type="button" aria-label={color} className={`swatch ${draft.toLowerCase() === color ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setError(false) }} />)}
+          </div>
+          <div className="recent-colors">
+            <div className="recent-colors-title">Cores recentes</div>
+            {recentColors.length ? <div className="recent-swatches">{recentColors.map((color) => <button key={color} type="button" aria-label={`Use recent color ${color}`} title={color} className={`swatch recent-swatch ${draft.toLowerCase() === color.toLowerCase() ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setError(false) }} />)}</div> : <span className="recent-empty">Colors you apply will appear here.</span>}
           </div>
           <label className="hex-label" htmlFor={`hex-${label}`}>Hex color</label>
           <div className={`hex-entry ${error ? 'has-error' : ''}`}>
@@ -64,16 +82,42 @@ function makeSvg(icon, { iconColor, backgroundColor, shape, radius }) {
     : shape === 'square'
       ? `<rect x="32" y="32" width="448" height="448" rx="${radius}" fill="${backgroundColor}"/>`
       : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">${background}${inner}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 512 512">${background}${inner}</svg>`
 }
 
-function downloadIcon(icon, format, settings) {
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function renderPng(svg, size) {
+  return new Promise((resolve, reject) => {
+    const image = new window.Image()
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      const context = canvas.getContext('2d')
+      if (!context) { reject(new Error('Canvas is unavailable')); return }
+      context.drawImage(image, 0, 0, size, size)
+      canvas.toBlob(async (blob) => {
+        if (!blob) { reject(new Error('PNG export failed')); return }
+        try { resolve(new Uint8Array(await blob.arrayBuffer())) } catch (error) { reject(error) }
+      }, 'image/png')
+    }
+    image.onerror = () => reject(new Error('Could not render SVG'))
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  })
+}
+
+function downloadIcon(icon, format, settings, sizes = [512]) {
   const svg = makeSvg(icon, settings)
   if (format === 'svg') {
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
-    link.download = `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.svg`
-    link.click()
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.svg`)
     trackEvent('download_icon', {
       icon_name: icon.name,
       icon_family: icon.family,
@@ -82,30 +126,31 @@ function downloadIcon(icon, format, settings) {
       icon_color: settings.iconColor.toLowerCase(),
       ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
     })
-    URL.revokeObjectURL(link.href)
     return
   }
-  const image = new window.Image()
-  image.onload = () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 512
-    canvas.height = 512
-    const context = canvas.getContext('2d')
-    context.drawImage(image, 0, 0, 512, 512)
-    const link = document.createElement('a')
-    link.download = `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`
-    link.href = canvas.toDataURL('image/png')
-    link.click()
+  const baseName = `${icon.familyKey}-${icon.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  Promise.all([...sizes].sort((a, b) => a - b).map(async (size) => {
+    const sizedSvg = svg.replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`)
+    const png = await renderPng(sizedSvg, size)
+    return [size, png]
+  })).then((files) => {
+    if (files.length === 1) {
+      const [size, data] = files[0]
+      downloadBlob(new Blob([data], { type: 'image/png' }), `${baseName}-${size}x${size}.png`)
+    } else {
+      const archive = Object.fromEntries(files.map(([size, data]) => [`${baseName}-${size}x${size}.png`, data]))
+      downloadBlob(new Blob([zipSync(archive)], { type: 'application/zip' }), `${baseName}-png.zip`)
+    }
     trackEvent('download_icon', {
       icon_name: icon.name,
       icon_family: icon.family,
-      file_format: 'png',
+      file_format: files.length > 1 ? 'png_zip' : 'png',
+      png_sizes: files.map(([size]) => size).join(','),
       background_shape: settings.shape,
       icon_color: settings.iconColor.toLowerCase(),
       ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
     })
-  }
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  }).catch((error) => console.error('PNG export failed:', error))
 }
 
 function App() {
@@ -119,12 +164,18 @@ function App() {
   const [radius, setRadius] = useState(28)
   const [iconColor, setIconColor] = useState('#292d2c')
   const [backgroundColor, setBackgroundColor] = useState('#faf0d8')
+  const [pngSizes, setPngSizes] = useState([512])
+  const [pngSizesOpen, setPngSizesOpen] = useState(false)
+  const [recentColors, setRecentColors] = useState(readRecentColors)
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false)
   const searchInputRef = useRef(null)
   const editorCloseRef = useRef(null)
   const activeCardRef = useRef(null)
   const lastSearchSignatureRef = useRef('')
   const lastRadiusEventRef = useRef(radius)
+  useEffect(() => {
+    try { window.localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(recentColors)) } catch { /* Storage may be unavailable in private browsing. */ }
+  }, [recentColors])
   useEffect(() => {
     if (!mobileEditorOpen) return undefined
     const scrollY = window.scrollY
@@ -230,6 +281,9 @@ function App() {
     const previousColor = type === 'icon_color' ? iconColor : backgroundColor
     if (type === 'icon_color') setIconColor(nextColor)
     else setBackgroundColor(nextColor)
+    setRecentColors((current) => {
+      return [nextColor.toLowerCase(), ...current.filter((color) => color.toLowerCase() !== nextColor.toLowerCase())].slice(0, 5)
+    })
     if (previousColor.toLowerCase() === nextColor.toLowerCase()) return
     trackEvent('customize_icon', {
       icon_name: activeIcon.name,
@@ -256,6 +310,11 @@ function App() {
     borderRadius: shape === 'circle' ? '50%' : `${radius}px`,
   }
   const PreviewIcon = activeIcon.component
+  function setPngSize(size, checked) {
+    setPngSizes((current) => checked
+      ? [...new Set([...current, size])].sort((a, b) => a - b)
+      : current.filter((item) => item !== size))
+  }
 
   return (
     <div className="app-shell" id="top">
@@ -304,28 +363,53 @@ function App() {
           <div className="editor-controls">
             <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => changeShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => changeShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => changeShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
             {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} onPointerUp={(event) => commitRadius(event.currentTarget)} onKeyUp={(event) => commitRadius(event.currentTarget)} onBlur={(event) => commitRadius(event.currentTarget)} /></label>}
-            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color) => changeColor('background_color', color)} /></div></div>}
-            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color) => changeColor('icon_color', color)} /></div></div>
+            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color) => changeColor('background_color', color)} recentColors={recentColors} /></div></div>}
+            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color) => changeColor('icon_color', color)} recentColors={recentColors} /></div></div>
           </div>
-          <div className="export-area"><div className="export-title"><span>Export icon</span><span className="export-size">PNG: 512 × 512 px</span></div><div className="export-buttons"><button type="button" className="export-button secondary" onClick={() => downloadIcon(activeIcon, 'svg', { iconColor, backgroundColor, shape, radius })}><span>Download SVG</span><Download size={16} /></button><button type="button" className="export-button primary" onClick={() => downloadIcon(activeIcon, 'png', { iconColor, backgroundColor, shape, radius })}><span>Download PNG</span><Download size={16} /></button></div></div>
+          <div className="export-area">
+            <div className="export-title"><span>Export icon</span><span className="export-size">{pngSizes.length > 1 ? `${pngSizes.length} PNG sizes` : pngSizes.length === 1 ? `PNG: ${pngSizes[0]} × ${pngSizes[0]} px` : 'No PNG size'}</span></div>
+            <p className="svg-size-note">SVG downloads as one scalable vector (24 × 24 px default). PNG sizes apply only to PNG downloads.</p>
+            <div className="png-size-picker">
+              <button type="button" className={`png-size-toggle ${pngSizesOpen ? 'is-open' : ''}`} aria-expanded={pngSizesOpen} onClick={() => setPngSizesOpen((open) => !open)}>PNG sizes <span>{pngSizes.length} selected</span><ChevronDown size={15} className="disclosure-chevron" /></button>
+              <div className={`png-size-options ${pngSizesOpen ? 'is-open' : ''}`} aria-hidden={!pngSizesOpen} inert={!pngSizesOpen}>
+                <div className="png-size-shortcuts"><button type="button" onClick={() => setPngSizes(COMMON_PNG_SIZES)}>Common</button><button type="button" onClick={() => setPngSizes(PNG_SIZES)}>All</button><button type="button" onClick={() => setPngSizes([])}>Clear</button></div>
+                <div className="png-size-grid">{PNG_SIZES.map((size) => <label key={size}><input type="checkbox" checked={pngSizes.includes(size)} onChange={(event) => setPngSize(size, event.target.checked)} /><span>{size} px</span></label>)}</div>
+              </div>
+            </div>
+            <div className="export-buttons"><button type="button" className="export-button secondary" onClick={() => downloadIcon(activeIcon, 'svg', { iconColor, backgroundColor, shape, radius })}><span>Download SVG</span><Download size={16} /></button><button type="button" className="export-button primary" disabled={!pngSizes.length} onClick={() => downloadIcon(activeIcon, 'png', { iconColor, backgroundColor, shape, radius }, pngSizes)}><span>{pngSizes.length > 1 ? `Download ${pngSizes.length} PNGs (.zip)` : 'Download PNG'}</span><Download size={16} /></button></div>
+          </div>
         </aside>
       </section>
-      <section className="about" aria-label="About the icon library">
-        <div>
-          <h2>How to download free icons</h2>
-          <p>Search by name or filter by icon set. Select an icon, choose its color and background, and download the file. Use SVG to resize the vector without losing quality, or a 512 × 512 pixel PNG for courses, documents, and presentations.</p>
-          <p>Choose a transparent background to place the icon over other colors or images. You can also create a circle or square background with rounded corners and a custom color.</p>
-        </div>
-        <div id="licenses">
-          <h2>Icon sets and licenses</h2>
-          <p>All icons come from open-source icon sets. The MIT and ISC licenses allow personal and commercial use when copyright notices and applicable terms are followed. Trademarks and logos may have additional restrictions.</p>
-          <ul className="license-list">
-            {families.map(family => <li key={family.key}><a href={family.licenseUrl} target="_blank" rel="noreferrer">{family.label}</a><span>{family.license}</span></li>)}
-          </ul>
-        </div>
-      </section>
       </main>
-      <footer className="footer"><a href="#top" className="back-top">Back to top ↑</a></footer>
+      <footer className="footer">
+        <div className="footer-info">
+          <div className="footer-info-inner">
+            <div>
+              <h2>How to download free icons</h2>
+              <p>Search by name or icon set, then choose the icon color and background. Download a scalable SVG or select one or more PNG sizes, from 16 to 1024 px.</p>
+              <p>Keep the background transparent, or add a circle or rounded square in a custom color.</p>
+            </div>
+            <div>
+              <h2>Icon sets and third-party licenses</h2>
+              <p>Icons come from open-source sets under MIT or ISC licenses. Personal and commercial use is allowed when copyright notices and license terms are followed. Trademarks and logos may have additional restrictions.</p>
+              <ul className="license-list">
+                {families.map(family => <li key={family.key}><a className="license-item" href={family.licenseUrl} target="_blank" rel="noreferrer"><strong>{family.label}</strong><span>{family.license}</span></a></li>)}
+                <li><a className="license-item" href="https://github.com/101arrowz/fflate" target="_blank" rel="noreferrer"><strong>fflate</strong><span>MIT, ZIP compression</span></a></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div className="footer-bottom">
+          <div className="footer-bottom-inner">
+            <p className="footer-credit">{"\u00a9"} {new Date().getFullYear()} <strong>Jonatha L. Teixeira</strong></p>
+            <nav className="footer-links" aria-label="Author links">
+              <a className="footer-social" href="https://www.linkedin.com/in/jonatha-l-teixeira-jlt/" target="_blank" rel="noreferrer" aria-label="Jonatha L. Teixeira on LinkedIn"><FaLinkedinIn size={17} aria-hidden="true" /><span>LinkedIn</span></a>
+              <a className="footer-social" href="https://github.com/jonathatbusiness/" target="_blank" rel="noreferrer" aria-label="Jonatha L. Teixeira on GitHub"><FaGithub size={17} aria-hidden="true" /><span>GitHub</span></a>
+              <a href="#top" className="back-top" title="Back to top" aria-label="Back to top"><ArrowUp size={18} aria-hidden="true" /></a>
+            </nav>
+          </div>
+        </div>
+      </footer>
     </div>
   )
 }
