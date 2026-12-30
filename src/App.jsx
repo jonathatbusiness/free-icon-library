@@ -77,15 +77,18 @@ function ColorPicker({ label, value, onChange, recentColors }) {
 
 function makeSvg(icon, { iconColor, backgroundColor, shape, radius, borderEnabled, borderWidth }) {
   const IconComponent = icon.component
+  const iconOutline = borderEnabled
+    ? renderToStaticMarkup(<IconComponent size={290 + borderWidth * 2} color={backgroundColor} strokeWidth={1.8} />)
+      .replace('<svg ', `<svg x="${111 - borderWidth}" y="${111 - borderWidth}" `)
+    : ''
   const inner = renderToStaticMarkup(<IconComponent size={290} color={iconColor} strokeWidth={1.8} />)
     .replace('<svg ', '<svg x="111" y="111" ')
-  const stroke = borderEnabled ? ` stroke="${iconColor}" stroke-width="${borderWidth}"` : ''
   const background = shape === 'circle'
-    ? `<circle cx="256" cy="256" r="224" fill="${backgroundColor}"${stroke}/>`
+    ? `<circle cx="256" cy="256" r="224" fill="${backgroundColor}"/>`
     : shape === 'square'
-      ? `<rect x="32" y="32" width="448" height="448" rx="${radius}" fill="${backgroundColor}"${stroke}/>`
+      ? `<rect x="32" y="32" width="448" height="448" rx="${radius}" fill="${backgroundColor}"/>`
       : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 512 512">${background}${inner}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 512 512">${background}${iconOutline}${inner}</svg>`
 }
 
 function downloadBlob(blob, filename) {
@@ -316,7 +319,6 @@ function App() {
   const previewStyle = shape === 'none' ? {} : {
     backgroundColor,
     borderRadius: shape === 'circle' ? '50%' : `${radius}px`,
-    border: borderEnabled ? `${borderWidth}px solid ${iconColor}` : 'none',
   }
   const PreviewIcon = activeIcon.component
   function setPngSize(size, checked) {
@@ -367,12 +369,12 @@ function App() {
 
         <aside className={`editor-panel ${mobileEditorOpen ? 'mobile-editor-open' : ''}`} role={mobileEditorOpen ? 'dialog' : undefined} aria-modal={mobileEditorOpen ? 'true' : undefined} aria-labelledby={mobileEditorOpen ? 'mobile-editor-title' : undefined} aria-hidden={!mobileEditorOpen && typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches ? 'true' : undefined}>
           <div className="panel-heading editor-heading"><h2 id="mobile-editor-title">Customize icon</h2><button ref={editorCloseRef} type="button" className="editor-close" onClick={() => setMobileEditorOpen(false)} aria-label="Close customization and return to the library"><X size={20} /><span>Back to library</span></button></div>
-          <div className="preview-stage"><div className={`preview-artboard ${shape === 'none' ? 'no-shape' : ''}`} style={previewStyle}><PreviewIcon size={shape === 'none' ? 104 : 92} color={iconColor} strokeWidth={1.65} /></div><span className="preview-caption">Icon preview</span></div>
+          <div className="preview-stage"><div className={`preview-artboard ${shape === 'none' ? 'no-shape' : ''}`} style={previewStyle}>{borderEnabled && <PreviewIcon className="preview-icon-outline" size={(shape === 'none' ? 104 : 92) + borderWidth * 2} color={backgroundColor} strokeWidth={1.65} />}<PreviewIcon size={shape === 'none' ? 104 : 92} color={iconColor} strokeWidth={1.65} /></div><span className="preview-caption">Icon preview</span></div>
           <div className="selected-name"><div className="selected-name-icon"><PreviewIcon size={17} /></div><div><strong>{activeIcon.name}</strong><span>{activeIcon.family} · <a href={activeIcon.licenseUrl} target="_blank" rel="noreferrer" title="Review copyright notices and license terms. Trademarks and logos may have additional restrictions.">{activeIcon.license}</a></span></div><span className="selected-check"><Check size={14} /></span></div>
           <div className="editor-controls">
             <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => changeShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => changeShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => changeShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
             {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} onPointerUp={(event) => commitRadius(event.currentTarget)} onKeyUp={(event) => commitRadius(event.currentTarget)} onBlur={(event) => commitRadius(event.currentTarget)} /></label>}
-            {shape !== 'none' && <div className="border-controls"><label className="border-toggle"><input type="checkbox" checked={borderEnabled} onChange={(event) => { setBorderEnabled(event.target.checked); trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'background_border', customization_value: event.target.checked ? 'enabled' : 'disabled' }) }} /><span>Border</span></label>{borderEnabled && <label className="radius-control"><span>Border width <strong>{borderWidth}px</strong></span><input type="range" min="1" max="32" value={borderWidth} onChange={(event) => setBorderWidth(Number(event.target.value))} onPointerUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} onKeyUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} /></label>}</div>}
+            <div className="border-controls"><label className="border-toggle"><input type="checkbox" checked={borderEnabled} onChange={(event) => { setBorderEnabled(event.target.checked); trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'icon_border', customization_value: event.target.checked ? 'enabled' : 'disabled' }) }} /><span>Icon border</span></label>{borderEnabled && <label className="radius-control"><span>Border width <strong>{borderWidth}px</strong></span><input type="range" min="1" max="32" value={borderWidth} onChange={(event) => setBorderWidth(Number(event.target.value))} onPointerUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} onKeyUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} /></label>}</div>
             {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color, remember) => changeColor('background_color', color, remember)} recentColors={recentColors} /></div></div>}
             <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color, remember) => changeColor('icon_color', color, remember)} recentColors={recentColors} /></div></div>
           </div>

@@ -414,3 +414,5 @@
 .border-controls { display: flex; flex-direction: column; gap: 11px; }
 .border-toggle { display: flex; align-items: center; gap: 8px; color: var(--petrol); font-size: .8125rem; font-weight: 600; cursor: pointer; }
 .border-toggle input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--petrol); cursor: pointer; }
+.preview-artboard { position: relative; }
+.preview-icon-outline { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
