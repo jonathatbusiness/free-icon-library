@@ -81,7 +81,9 @@ function makeSvg(icon, { iconColor, backgroundColor, shape, radius, borderEnable
   const inner = renderToStaticMarkup(<IconComponent size={290} color={iconColor} strokeWidth={1.8} />)
     .replace('<svg ', '<svg x="111" y="111" ')
   const fill = backgroundColor === 'transparent' ? 'none' : backgroundColor
-  const stroke = borderEnabled ? ` stroke="${iconColor}" stroke-width="${borderWidth}"` : ''
+  // The preview shape is 146 CSS pixels wide; SVG geometry uses a 512-unit viewBox.
+  const svgBorderWidth = borderWidth * (512 / 146)
+  const stroke = borderEnabled ? ` stroke="${iconColor}" stroke-width="${svgBorderWidth}"` : ''
   const background = shape === 'circle'
     ? `<circle cx="256" cy="256" r="224" fill="${fill}"${stroke}/>`
     : shape === 'square'
