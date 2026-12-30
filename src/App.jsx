@@ -75,14 +75,15 @@ function ColorPicker({ label, value, onChange, recentColors }) {
   )
 }
 
-function makeSvg(icon, { iconColor, backgroundColor, shape, radius }) {
+function makeSvg(icon, { iconColor, backgroundColor, shape, radius, borderEnabled, borderWidth }) {
   const IconComponent = icon.component
   const inner = renderToStaticMarkup(<IconComponent size={290} color={iconColor} strokeWidth={1.8} />)
     .replace('<svg ', '<svg x="111" y="111" ')
+  const stroke = borderEnabled ? ` stroke="${iconColor}" stroke-width="${borderWidth}"` : ''
   const background = shape === 'circle'
-    ? `<circle cx="256" cy="256" r="224" fill="${backgroundColor}"/>`
+    ? `<circle cx="256" cy="256" r="224" fill="${backgroundColor}"${stroke}/>`
     : shape === 'square'
-      ? `<rect x="32" y="32" width="448" height="448" rx="${radius}" fill="${backgroundColor}"/>`
+      ? `<rect x="32" y="32" width="448" height="448" rx="${radius}" fill="${backgroundColor}"${stroke}/>`
       : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 512 512">${background}${inner}</svg>`
 }
@@ -126,7 +127,7 @@ function downloadIcon(icon, format, settings, sizes = [512]) {
       file_format: 'svg',
       background_shape: settings.shape,
       icon_color: settings.iconColor.toLowerCase(),
-      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
+      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase(), background_border: settings.borderEnabled, border_width: settings.borderEnabled ? settings.borderWidth : undefined } : {}),
     })
     return
   }
@@ -150,7 +151,7 @@ function downloadIcon(icon, format, settings, sizes = [512]) {
       png_sizes: files.map(([size]) => size).join(','),
       background_shape: settings.shape,
       icon_color: settings.iconColor.toLowerCase(),
-      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase() } : {}),
+      ...(settings.shape !== 'none' ? { background_color: settings.backgroundColor.toLowerCase(), background_border: settings.borderEnabled, border_width: settings.borderEnabled ? settings.borderWidth : undefined } : {}),
     })
   }).catch((error) => console.error('PNG export failed:', error))
 }
@@ -164,6 +165,8 @@ function App() {
   const [activeIcon, setActiveIcon] = useState(iconCatalog[0])
   const [shape, setShape] = useState('none')
   const [radius, setRadius] = useState(28)
+  const [borderEnabled, setBorderEnabled] = useState(false)
+  const [borderWidth, setBorderWidth] = useState(8)
   const [iconColor, setIconColor] = useState('#292d2c')
   const [backgroundColor, setBackgroundColor] = useState('#faf0d8')
   const [pngSizes, setPngSizes] = useState([512])
@@ -175,6 +178,7 @@ function App() {
   const activeCardRef = useRef(null)
   const lastSearchSignatureRef = useRef('')
   const lastRadiusEventRef = useRef(radius)
+  const lastBorderWidthEventRef = useRef(8)
   useEffect(() => {
     try { window.localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(recentColors)) } catch { /* Storage may be unavailable in private browsing. */ }
   }, [recentColors])
@@ -312,6 +316,7 @@ function App() {
   const previewStyle = shape === 'none' ? {} : {
     backgroundColor,
     borderRadius: shape === 'circle' ? '50%' : `${radius}px`,
+    border: borderEnabled ? `${borderWidth}px solid ${iconColor}` : 'none',
   }
   const PreviewIcon = activeIcon.component
   function setPngSize(size, checked) {
@@ -367,6 +372,7 @@ function App() {
           <div className="editor-controls">
             <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => changeShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => changeShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => changeShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
             {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} onPointerUp={(event) => commitRadius(event.currentTarget)} onKeyUp={(event) => commitRadius(event.currentTarget)} onBlur={(event) => commitRadius(event.currentTarget)} /></label>}
+            {shape !== 'none' && <div className="border-controls"><label className="border-toggle"><input type="checkbox" checked={borderEnabled} onChange={(event) => { setBorderEnabled(event.target.checked); trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'background_border', customization_value: event.target.checked ? 'enabled' : 'disabled' }) }} /><span>Border</span></label>{borderEnabled && <label className="radius-control"><span>Border width <strong>{borderWidth}px</strong></span><input type="range" min="1" max="32" value={borderWidth} onChange={(event) => setBorderWidth(Number(event.target.value))} onPointerUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} onKeyUp={(event) => { const value = Number(event.currentTarget.value); if (lastBorderWidthEventRef.current !== value) { lastBorderWidthEventRef.current = value; trackEvent('customize_icon', { icon_name: activeIcon.name, icon_family: activeIcon.family, customization_type: 'border_width', customization_value: String(value) }) } }} /></label>}</div>}
             {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color, remember) => changeColor('background_color', color, remember)} recentColors={recentColors} /></div></div>}
             <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color, remember) => changeColor('icon_color', color, remember)} recentColors={recentColors} /></div></div>
           </div>
@@ -380,7 +386,7 @@ function App() {
                 <div className="png-size-grid">{PNG_SIZES.map((size) => <label key={size}><input type="checkbox" checked={pngSizes.includes(size)} onChange={(event) => setPngSize(size, event.target.checked)} /><span>{size} px</span></label>)}</div>
               </div>
             </div>
-            <div className="export-buttons"><button type="button" className="export-button secondary" onClick={() => downloadIcon(activeIcon, 'svg', { iconColor, backgroundColor, shape, radius })}><span>Download SVG</span><Download size={16} /></button><button type="button" className="export-button primary" disabled={!pngSizes.length} onClick={() => downloadIcon(activeIcon, 'png', { iconColor, backgroundColor, shape, radius }, pngSizes)}><span>{pngSizes.length > 1 ? `Download ${pngSizes.length} PNGs (.zip)` : 'Download PNG'}</span><Download size={16} /></button></div>
+            <div className="export-buttons"><button type="button" className="export-button secondary" onClick={() => downloadIcon(activeIcon, 'svg', { iconColor, backgroundColor, shape, radius, borderEnabled, borderWidth })}><span>Download SVG</span><Download size={16} /></button><button type="button" className="export-button primary" disabled={!pngSizes.length} onClick={() => downloadIcon(activeIcon, 'png', { iconColor, backgroundColor, shape, radius, borderEnabled, borderWidth }, pngSizes)}><span>{pngSizes.length > 1 ? `Download ${pngSizes.length} PNGs (.zip)` : 'Download PNG'}</span><Download size={16} /></button></div>
           </div>
         </aside>
       </section>

@@ -410,3 +410,7 @@
 .footer-info .license-list .license-item:hover { text-decoration: none; }
 .footer-info .license-list li:focus-within { border-color: var(--honey); }
 .footer-info .license-list li:focus-within .license-item { outline: none; }
+
+.border-controls { display: flex; flex-direction: column; gap: 11px; }
+.border-toggle { display: flex; align-items: center; gap: 8px; color: var(--petrol); font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.border-toggle input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--petrol); cursor: pointer; }
