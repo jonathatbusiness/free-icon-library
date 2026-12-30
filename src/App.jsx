@@ -11,7 +11,7 @@ import './App.css'
 
 const swatches = ['#292d2c', '#ffffff', '#dca638', '#294a46', '#006298', '#008542', '#e11d48', '#f97316', '#facc15', '#14b8a6', '#3b82f6', '#8b5e3c']
 
-const RECENT_COLORS_KEY = 'icon-library-recent-colors'
+const RECENT_COLORS_KEY = 'icon-library-manual-recent-colors'
 const PNG_SIZES = [16, 32, 48, 64, 128, 192, 256, 512, 1024]
 const COMMON_PNG_SIZES = [32, 48, 128, 192, 512]
 
@@ -27,6 +27,7 @@ function readRecentColors() {
 function ColorPicker({ label, value, onChange, recentColors }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
+  const [hexEdited, setHexEdited] = useState(false)
   const [error, setError] = useState(false)
 
   useEffect(() => setDraft(value), [value])
@@ -37,8 +38,9 @@ function ColorPicker({ label, value, onChange, recentColors }) {
       setError(true)
       return
     }
-    onChange(normalized)
+    onChange(normalized, hexEdited)
     setDraft(normalized)
+    setHexEdited(false)
     setError(false)
     setOpen(false)
   }
@@ -55,15 +57,15 @@ function ColorPicker({ label, value, onChange, recentColors }) {
         <div className="color-popover">
           <div className="popover-title">Choose a color</div>
           <div className="swatches">
-            {swatches.map((color) => <button key={color} type="button" aria-label={color} className={`swatch ${draft.toLowerCase() === color ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setError(false) }} />)}
+            {swatches.map((color) => <button key={color} type="button" aria-label={color} className={`swatch ${draft.toLowerCase() === color ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setHexEdited(false); setError(false) }} />)}
           </div>
           <div className="recent-colors">
             <div className="recent-colors-title">Cores recentes</div>
-            {recentColors.length ? <div className="recent-swatches">{recentColors.map((color) => <button key={color} type="button" aria-label={`Use recent color ${color}`} title={color} className={`swatch recent-swatch ${draft.toLowerCase() === color.toLowerCase() ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setError(false) }} />)}</div> : <span className="recent-empty">Colors you apply will appear here.</span>}
+            {recentColors.length ? <div className="recent-swatches">{recentColors.map((color) => <button key={color} type="button" aria-label={`Use recent color ${color}`} title={color} className={`swatch recent-swatch ${draft.toLowerCase() === color.toLowerCase() ? 'is-picked' : ''}`} style={{ backgroundColor: color }} onClick={() => { setDraft(color); setHexEdited(false); setError(false) }} />)}</div> : <span className="recent-empty">Colors you apply will appear here.</span>}
           </div>
           <label className="hex-label" htmlFor={`hex-${label}`}>Hex color</label>
           <div className={`hex-entry ${error ? 'has-error' : ''}`}>
-            <span>#</span><input id={`hex-${label}`} value={draft.replace(/^#/, '')} maxLength={6} onChange={(event) => { setDraft(`#${event.target.value.replace(/[^\da-f]/gi, '')}`); setError(false) }} onKeyDown={(event) => { if (event.key === 'Enter') confirm() }} />
+            <span>#</span><input id={`hex-${label}`} value={draft.replace(/^#/, '')} maxLength={6} onChange={(event) => { setDraft(`#${event.target.value.replace(/[^\da-f]/gi, '')}`); setHexEdited(true); setError(false) }} onKeyDown={(event) => { if (event.key === 'Enter') confirm() }} />
             <button type="button" onClick={confirm}>OK</button>
           </div>
           {error && <span className="color-error">Enter a valid hex color.</span>}
@@ -277,13 +279,15 @@ function App() {
     })
   }
 
-  function changeColor(type, nextColor) {
+  function changeColor(type, nextColor, rememberManualColor = false) {
     const previousColor = type === 'icon_color' ? iconColor : backgroundColor
     if (type === 'icon_color') setIconColor(nextColor)
     else setBackgroundColor(nextColor)
-    setRecentColors((current) => {
-      return [nextColor.toLowerCase(), ...current.filter((color) => color.toLowerCase() !== nextColor.toLowerCase())].slice(0, 5)
-    })
+    if (rememberManualColor) {
+      setRecentColors((current) => {
+        return [nextColor.toLowerCase(), ...current.filter((color) => color.toLowerCase() !== nextColor.toLowerCase())].slice(0, 5)
+      })
+    }
     if (previousColor.toLowerCase() === nextColor.toLowerCase()) return
     trackEvent('customize_icon', {
       icon_name: activeIcon.name,
@@ -363,8 +367,8 @@ function App() {
           <div className="editor-controls">
             <div className="control-group"><div className="control-label">Background shape</div><div className="shape-options"><button type="button" className={shape === 'none' ? 'chosen' : ''} onClick={() => changeShape('none')} aria-pressed={shape === 'none'}><span className="shape-none" aria-hidden="true" />Transparent</button><button type="button" className={shape === 'square' ? 'chosen' : ''} onClick={() => changeShape('square')} aria-pressed={shape === 'square'}><span className="shape-square" aria-hidden="true" />Square</button><button type="button" className={shape === 'circle' ? 'chosen' : ''} onClick={() => changeShape('circle')} aria-pressed={shape === 'circle'}><span className="shape-circle" aria-hidden="true" />Circle</button></div></div>
             {shape === 'square' && <label className="radius-control"><span>Corner radius <strong>{radius}px</strong></span><input type="range" min="0" max="100" value={radius} onChange={(event) => setRadius(Number(event.target.value))} onPointerUp={(event) => commitRadius(event.currentTarget)} onKeyUp={(event) => commitRadius(event.currentTarget)} onBlur={(event) => commitRadius(event.currentTarget)} /></label>}
-            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color) => changeColor('background_color', color)} recentColors={recentColors} /></div></div>}
-            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color) => changeColor('icon_color', color)} recentColors={recentColors} /></div></div>
+            {shape !== 'none' && <div className="color-row"><div><span className="control-label">Background color</span><ColorPicker label="background" value={backgroundColor} onChange={(color, remember) => changeColor('background_color', color, remember)} recentColors={recentColors} /></div></div>}
+            <div className="color-row icon-color-row"><div><span className="control-label">Icon color</span><ColorPicker label="icon" value={iconColor} onChange={(color, remember) => changeColor('icon_color', color, remember)} recentColors={recentColors} /></div></div>
           </div>
           <div className="export-area">
             <div className="export-title"><span>Export icon</span><span className="export-size">{pngSizes.length > 1 ? `${pngSizes.length} PNG sizes` : pngSizes.length === 1 ? `PNG: ${pngSizes[0]} × ${pngSizes[0]} px` : 'No PNG size'}</span></div>
